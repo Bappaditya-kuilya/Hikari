@@ -24,7 +24,12 @@ def main(argv: list[str] | None = None) -> None:
 
     from .server import create_app
 
-    app = create_app(cfg)
+    try:
+        app = create_app(cfg)
+    except ValueError as exc:
+        if cfg.replay_turn is None:
+            raise
+        raise SystemExit(str(exc)) from exc
     logging.getLogger("hikari.core").info("Hikari core on ws://127.0.0.1:%d/ws", cfg.port)
     # 16 MiB frames: Voice Lab clips are ~2 MB of base64 (DECISIONS 2026-11-26 asks for ≥ 4 MB).
     uvicorn.run(app, host="127.0.0.1", port=cfg.port, ws_max_size=16 * 1024 * 1024, log_level="warning")

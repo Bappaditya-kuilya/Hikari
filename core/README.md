@@ -45,6 +45,27 @@ are never put in the repo. Their licences are listed in [`docs/LICENSES.md`](../
 | `uv run hikari-core --engines say` | Hima-ASR | Ollama / cloud | macOS `say` (lips follow loudness) |
 | `uv run hikari-core --engines mock` | fake | canned reply | tone + fake phonemes: no models and no network (tests, CI, protocol work) |
 
+### Replay a recorded turn
+
+With the live core already running, capture a text or push-to-talk turn from the repo root:
+
+```bash
+uv --directory core run python ../scripts/record_turn.py ../fixtures/turns/demo.jsonl --text "Aaj ka plan kya hai?"
+# For voice input, use --wav /path/to/input.wav (PCM16) instead of --text.
+```
+
+Stop the live core, then start the replay core on the usual port:
+
+```bash
+uv --directory core run hikari-core --replay-turn ../fixtures/turns/demo.jsonl
+```
+
+Each text or mic turn delivers the recording's reply with the original event spacing, PCM, phoneme timings, emotions,
+and gestures. A mic trigger also replays the recorded transcript. The core assigns a new turn ID each time and handles
+barge-in as usual. Replay loads no models. The protocol console or desktop app connects as it would to the live core.
+Latency marks describe the captured turn. Use the live pipeline benchmark to measure model latency.
+See [fixture format](../fixtures/turns/README.md) for what the file contains.
+
 ### Choosing the LLM
 
 ```bash

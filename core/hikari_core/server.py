@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -28,6 +28,7 @@ from .engines import Engines, build
 from .pipeline import Turn, TurnResult, heard_text
 from .prompt import system_prompt
 from .protocol import PAYLOADS, PROTOCOL_VERSION
+from .replay import Recording, ReplayTurn
 from .turns import TurnDetector, build_detector_factory
 
 log = logging.getLogger("hikari.core")
@@ -82,20 +83,21 @@ class Character:
 
 
 class Hub:
-    def __init__(self, cfg: Config, engines: Engines) -> None:
+    def __init__(self, cfg: Config, engines: Engines, recording: Recording | None = None) -> None:
         self.cfg = cfg
         self.engines = engines
+        self.recording = recording
         self.clients: dict[WebSocket, Client] = {}
         self.character = Character()
         self.history: dict[str, list[dict[str, str]]] = {}
         self.turn_no = 0
-        self.turn: Turn | None = None
+        self.turn: Turn | ReplayTurn | None = None
         self.turn_task: asyncio.Task[TurnResult] | None = None
         self.turn_requester: Client | None = None
         self.turn_char_id = self.character.id
         # The last turn that finished generating, with its assistant history entry. Its audio can still be playing
         # in the app, so a later barge_in trims that entry to what was heard. Cleared when the next turn starts.
-        self.last_reply: tuple[str, Turn, dict | None] | None = None
+        self.last_reply: tuple[str, Turn | ReplayTurn, dict | None] | None = None
         self.turn_lock = asyncio.Lock()
         self._prime_task: asyncio.Task | None = None
         # Audio of the running turn when it came from an open-mic pause (joined to what follows if the user goes on).
@@ -404,22 +406,30 @@ class Hub:
             self.turn_no += 1
             turn_id = f"t{self.turn_no}-{uuid.uuid4().hex[:6]}"
             char = self.character
-            history = self.history.setdefault(char.id, [])
-            messages = [{"role": "system", "content": self._system_prompt()}, *history[-2 * self.cfg.history_turns :]]
 
             async def emit(type_: str, payload: dict) -> None:
                 await self.broadcast(type_, payload, requester, turn_id)
 
-            turn = Turn(
-                self.engines,
-                emit,
-                turn_id,
-                messages,
-                context_budget=self.cfg.llm_num_ctx - self.cfg.llm_max_tokens,
-                llm_ready=self._prime_task,
-            )
-            turn.t0 -= eos_ago_s
-            coro = turn.run_text(text) if text is not None else turn.run_audio(samples, rate, reason)
+            turn: Turn | ReplayTurn
+            if self.recording is not None:
+                turn = ReplayTurn(self.recording, emit, turn_id)
+                coro = turn.run(reason, text)
+            else:
+                history = self.history.get(char.id, [])
+                messages = [
+                    {"role": "system", "content": self._system_prompt()},
+                    *history[-2 * self.cfg.history_turns :],
+                ]
+                turn = Turn(
+                    self.engines,
+                    emit,
+                    turn_id,
+                    messages,
+                    context_budget=self.cfg.llm_num_ctx - self.cfg.llm_max_tokens,
+                    llm_ready=self._prime_task,
+                )
+                turn.t0 -= eos_ago_s
+                coro = turn.run_text(text) if text is not None else turn.run_audio(samples, rate, reason)
             self.turn, self.turn_requester, self.turn_char_id = turn, requester, char.id
             self.turn_task = asyncio.create_task(coro)
             self.turn_task.add_done_callback(lambda t, tr=turn, cid=char.id: self._finished(tr, cid, t))
@@ -441,7 +451,7 @@ class Hub:
             lambda t: t.cancelled() or t.exception() is None or log.debug("prime failed: %s", t.exception())
         )
 
-    def _finished(self, turn: Turn, char_id: str, task: asyncio.Task) -> None:
+    def _finished(self, turn: Turn | ReplayTurn, char_id: str, task: asyncio.Task) -> None:
         if task.cancelled():
             return  # history was written by cancel_turn with what she actually said
         r = turn.result
@@ -530,8 +540,11 @@ class Hub:
 
 
 def create_app(cfg: Config, engines: Engines | None = None, warmup: bool = True) -> FastAPI:
+    recording = Recording.load(cfg.replay_turn) if cfg.replay_turn is not None else None
+    if recording is not None:
+        cfg = replace(cfg, engines="mock")  # no speech models, including the open-mic detector
     engines = engines or build(cfg)
-    hub = Hub(cfg, engines)
+    hub = Hub(cfg, engines, recording)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 DEFAULT_PORT = 8765
 
@@ -50,6 +51,7 @@ class Config:
     # timeline. 160 ms = measured with Bluetooth headphones on an M2 (docs/PLAN.md avsync); built-in speakers are lower.
     output_latency_ms: float = 160.0
     log_level: str = "INFO"
+    replay_turn: Path | None = None
 
     @property
     def llm(self) -> dict[str, str | None]:
@@ -115,6 +117,12 @@ def from_env_and_args(argv: list[str] | None = None) -> Config:
         help="the app's audio output latency, for the always-listening echo guard (default 160)",
     )
     p.add_argument("--log-level", default=env.get("HIKARI_LOG_LEVEL", "INFO"))
+    p.add_argument(
+        "--replay-turn",
+        type=Path,
+        default=env.get("HIKARI_REPLAY_TURN"),
+        help="replay a recorded JSONL turn on each request without loading models",
+    )
     a = p.parse_args(argv)
     return Config(
         port=a.port,
@@ -130,4 +138,5 @@ def from_env_and_args(argv: list[str] | None = None) -> Config:
         tts_device=a.tts_device,
         output_latency_ms=a.output_latency_ms,
         log_level=a.log_level.upper(),
+        replay_turn=a.replay_turn,
     )

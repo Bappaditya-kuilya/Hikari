@@ -2,6 +2,13 @@
 
 Newest first. "A" = Person A (Body & Desktop), "B" = Person B (Brain & Voice).
 
+## 2026-12-04 — Record and replay completed turns (B)
+
+- A fixture is one complete turn's core WebSocket frames in JSONL, with PCM and phoneme timings intact. Capture
+  with `scripts/record_turn.py` and replay with `hikari-core --replay-turn <file>`. Each trigger gets a new turn ID,
+  with the recorded event timing and the core's normal cancellation path. Local captures can include conversation
+  text and audio, so JSONL captures in `fixtures/turns/` are ignored by Git by default.
+
 ## 2026-12-03 — Honest latency benchmark, history trimmed to the context (B)
 
 - **The benchmark no longer replays identical prompts** (Codex review of #67). Its unmeasured warm-up pass used to
