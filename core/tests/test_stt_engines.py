@@ -16,8 +16,10 @@ import numpy as np
 import pytest  # noqa: F401
 
 # Stub heavy optional deps so `stt_whisper` / `stt_hima` import without mlx installed.
-# `stt_hima` -> vendor/hima_mlx.py imports mlx.nn and mlx_lm.models at module level.
+# CI runs `uv sync --frozen` without --extra speech, so huggingface_hub (a transitive
+# dep of mlx-lm) is not installed, yet stt_hima.py imports it at module level.
 for _mod in (
+    "huggingface_hub",
     "mlx",
     "mlx.core",
     "mlx.nn",
