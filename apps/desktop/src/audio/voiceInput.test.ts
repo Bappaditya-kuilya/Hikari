@@ -12,29 +12,35 @@ function silentFrame(): MicFrame {
   return { pcm: new Int16Array(320), rms: 0 };
 }
 
+// Test access type that exposes VoiceInput's private members
+type VoiceInputTestAccess = VoiceInput & {
+  streaming: boolean;
+  send: (frame: MicFrame) => void;
+};
+
 describe("VoiceInput.pttUp", () => {
   vi.useFakeTimers();
 
-  it("test_pttUp_returns_false_when_no_audio_sent", () => {
+  it("returns false when no audio sent", () => {
     const core = makeCore();
-    const voiceInput = new VoiceInput(core, ctx, "ptt");
-    (voiceInput as any).streaming = true;
+    const voiceInput = new VoiceInput(core, ctx, "ptt") as unknown as VoiceInputTestAccess;
+    voiceInput.streaming = true;
 
     expect(voiceInput.pttUp()).toBe(false);
     expect(core.send).not.toHaveBeenCalledWith("turn.end", { reason: "push_to_talk" });
   });
 
-  it("test_pttUp_returns_true_and_sends_turn_end_when_audio_sent", () => {
+  it("returns true and sends turn.end when audio sent", () => {
     const core = makeCore();
-    const voiceInput = new VoiceInput(core, ctx, "ptt");
-    (voiceInput as any).streaming = true;
-    (voiceInput as any).send(silentFrame());
+    const voiceInput = new VoiceInput(core, ctx, "ptt") as unknown as VoiceInputTestAccess;
+    voiceInput.streaming = true;
+    voiceInput.send(silentFrame());
 
     expect(voiceInput.pttUp()).toBe(true);
     expect(core.send).toHaveBeenCalledWith("turn.end", { reason: "push_to_talk" });
   });
 
-  it("test_pttUp_returns_false_when_not_streaming", () => {
+  it("returns false when not streaming", () => {
     const core = makeCore();
     const voiceInput = new VoiceInput(core, ctx, "ptt");
 

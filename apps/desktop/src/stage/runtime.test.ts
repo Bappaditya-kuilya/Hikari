@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StageRuntime } from "./runtime";
 import type { CoreClient } from "../core/client";
 import type { VoiceInput } from "../audio/voiceInput";
+import type { AvatarController } from "../avatar/types";
 import { useStage } from "../state/stage";
+type StageStore = ReturnType<typeof useStage.getState>;
 
 const mockListen = vi.fn();
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: (...args: any[]) => {
+  listen: (...args: unknown[]) => {
     mockListen(...args);
     return { unsubscribe: vi.fn() };
   },
@@ -51,6 +53,13 @@ const mockAvatar = {
   setIdleRendering: vi.fn(),
   update: vi.fn(),
   destroy: vi.fn(),
+} as unknown as AvatarController;
+
+// Test access type that exposes StageRuntime's private fields
+type RuntimeInternals = {
+  core: CoreClient;
+  voice: VoiceInput;
+  avatar: AvatarController;
 };
 
 let capturedPttHandler: ((e: { payload: { pressed: boolean } }) => void) | null = null;
@@ -58,8 +67,8 @@ let capturedPttHandler: ((e: { payload: { pressed: boolean } }) => void) | null 
 beforeEach(() => {
   vi.resetAllMocks();
   capturedPttHandler = null;
-  mockListen.mockImplementation((event: string, cb: any) => {
-    if (event === "hotkey://ptt") capturedPttHandler = cb;
+  mockListen.mockImplementation((event: string, cb: unknown) => {
+    if (event === "hotkey://ptt") capturedPttHandler = cb as (e: { payload: { pressed: boolean } }) => void;
     return { unsubscribe: vi.fn() };
   });
   (useStage.getState as ReturnType<typeof vi.fn>).mockReturnValue({
@@ -71,14 +80,15 @@ beforeEach(() => {
     setAudio: vi.fn(),
     mic: { open: false, error: "" },
     debug: false,
-  });
+  } as unknown as StageStore);
   mockSend.mockClear();
   mockVoice.pttUp.mockReturnValue(true);
   mockVoice.pttDown.mockResolvedValue(undefined);
   mockVoice.syncMic.mockClear();
   mockAvatar.setState.mockClear();
-  (useStage.getState() as any).setState.mockClear();
-  (useStage.getState() as any).setMic.mockClear();
+  const state = useStage.getState() as unknown as StageStore;
+  state.setState.mockClear();
+  state.setMic.mockClear();
 });
 
 afterEach(() => {
@@ -89,48 +99,54 @@ describe("StageRuntime PTT release", () => {
   it("sets idle on silent PTT release (no audio captured)", () => {
     mockVoice.pttUp.mockReturnValue(false);
     const runtime = new StageRuntime("ws://127.0.0.1:8765/ws");
-    (runtime as any).core = mockCore;
-    (runtime as any).voice = mockVoice;
-    (runtime as any).avatar = mockAvatar;
+    const internals = runtime as unknown as RuntimeInternals;
+    internals.core = mockCore;
+    internals.voice = mockVoice;
+    internals.avatar = mockAvatar;
 
     runtime.start();
     expect(capturedPttHandler).not.toBeNull();
     capturedPttHandler!({ payload: { pressed: false } });
 
     expect(mockVoice.pttUp).toHaveBeenCalled();
-    expect((useStage.getState() as any).setMic).toHaveBeenCalled();
+    expect(mockVoice.syncMic).toHaveBeenCalled();
     expect(mockAvatar.setState).toHaveBeenCalledWith("idle");
-    expect((useStage.getState() as any).setState).toHaveBeenCalledWith("idle");
+    const state = useStage.getState() as unknown as StageStore;
+    expect(state.setState).toHaveBeenCalledWith("idle");
     runtime.destroy();
   });
 
   it("sets thinking on PTT release when audio was captured", () => {
     mockVoice.pttUp.mockReturnValue(true);
     const runtime = new StageRuntime("ws://127.0.0.1:8765/ws");
-    (runtime as any).core = mockCore;
-    (runtime as any).voice = mockVoice;
-    (runtime as any).avatar = mockAvatar;
+    const internals = runtime as unknown as RuntimeInternals;
+    internals.core = mockCore;
+    internals.voice = mockVoice;
+    internals.avatar = mockAvatar;
 
     runtime.start();
     capturedPttHandler!({ payload: { pressed: false } });
 
     expect(mockAvatar.setState).toHaveBeenCalledWith("thinking");
-    expect((useStage.getState() as any).setState).toHaveBeenCalledWith("thinking");
+    const state = useStage.getState() as unknown as StageStore;
+    expect(state.setState).toHaveBeenCalledWith("thinking");
     runtime.destroy();
   });
 
   it("delegates press to pttDown and syncs mic", async () => {
     const runtime = new StageRuntime("ws://127.0.0.1:8765/ws");
-    (runtime as any).core = mockCore;
-    (runtime as any).voice = mockVoice;
-    (runtime as any).avatar = mockAvatar;
+    const internals = runtime as unknown as RuntimeInternals;
+    internals.core = mockCore;
+    internals.voice = mockVoice;
+    internals.avatar = mockAvatar;
 
     runtime.start();
     capturedPttHandler!({ payload: { pressed: true } });
     await mockVoice.pttDown.mock.results[0].value;
 
     expect(mockVoice.pttDown).toHaveBeenCalled();
-    expect((useStage.getState() as any).setMic).toHaveBeenCalled();
+    const state = useStage.getState() as unknown as StageStore;
+    expect(state.setMic).toHaveBeenCalled();
     runtime.destroy();
   });
 });
