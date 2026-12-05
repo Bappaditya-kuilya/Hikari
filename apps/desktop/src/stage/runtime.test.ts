@@ -1,9 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { Mock } from "vitest";
-
-// Stub window before importing StageRuntime, which references window at module level
-vi.stubGlobal("window", {});
-
 import { StageRuntime } from "./runtime";
 import type { CoreClient } from "../core/client";
 import type { VoiceInput } from "../audio/voiceInput";
