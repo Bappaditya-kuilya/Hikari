@@ -24,6 +24,7 @@ describe("VoiceInput.pttUp", () => {
   it("returns true and sends turn.end when audio sent", () => {
     const core = makeCore();
     const voiceInput = new VoiceInput(core, ctx, "ptt");
+    (voiceInput as unknown as { streaming: boolean; seq: number }).streaming = true;
     (voiceInput as unknown as { seq: number }).seq = 1;
 
     expect(voiceInput.pttUp()).toBe(true);
