@@ -6,6 +6,6 @@ globalThis.AudioContext = class {
     return { connect: (target: unknown) => target, gain };
   }
   createAnalyser() {
-    return { fftSize: 0, smoothingTimeConstant: 0 };
+    return { fftSize: 0, smoothingTimeConstant: 0, connect: () => {} };
   }
 };
