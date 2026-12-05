@@ -2,7 +2,8 @@ globalThis.window = {};
 
 globalThis.AudioContext = class {
   createGain() {
-    return { connect: () => {}, gain: { value: 1 } };
+    const gain = { value: 1 };
+    return { connect: (target: unknown) => target, gain };
   }
   createAnalyser() {
     return { fftSize: 0, smoothingTimeConstant: 0 };
