@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import type { Mock } from "vitest";
 import { StageRuntime } from "./runtime";
 import type { CoreClient } from "../core/client";
 import type { VoiceInput } from "../audio/voiceInput";
 import type { AvatarController } from "../avatar/types";
 import { useStage } from "../state/stage";
+
 type StageStore = ReturnType<typeof useStage.getState>;
 
 const mockListen = vi.fn();
@@ -36,11 +38,13 @@ const mockCore = {
 const mockVoice = {
   pttDown: vi.fn(() => Promise.resolve()),
   pttUp: vi.fn(() => true),
-  syncMic: vi.fn(),
   mic: { isOpen: false, close: vi.fn() },
   state: { mode: "ptt", muted: false, open: false, streaming: false, label: "" },
   destroy: vi.fn(),
-} as unknown as VoiceInput;
+} as unknown as VoiceInput & {
+  pttDown: Mock;
+  pttUp: Mock;
+};
 
 const mockAvatar = {
   setState: vi.fn(),
@@ -55,7 +59,6 @@ const mockAvatar = {
   destroy: vi.fn(),
 } as unknown as AvatarController;
 
-// Test access type that exposes StageRuntime's private fields
 type RuntimeInternals = {
   core: CoreClient;
   voice: VoiceInput;
@@ -63,6 +66,7 @@ type RuntimeInternals = {
 };
 
 let capturedPttHandler: ((e: { payload: { pressed: boolean } }) => void) | null = null;
+let state: StageStore;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -71,7 +75,7 @@ beforeEach(() => {
     if (event === "hotkey://ptt") capturedPttHandler = cb as (e: { payload: { pressed: boolean } }) => void;
     return { unsubscribe: vi.fn() };
   });
-  (useStage.getState as ReturnType<typeof vi.fn>).mockReturnValue({
+  state = {
     state: "idle",
     setState: vi.fn(),
     setMic: vi.fn(),
@@ -80,15 +84,13 @@ beforeEach(() => {
     setAudio: vi.fn(),
     mic: { open: false, error: "" },
     debug: false,
-  } as unknown as StageStore);
+  } as unknown as StageStore;
+  (useStage.getState as ReturnType<typeof vi.fn>).mockReturnValue(state);
   mockSend.mockClear();
   mockVoice.pttUp.mockReturnValue(true);
   mockVoice.pttDown.mockResolvedValue(undefined);
-  mockVoice.syncMic.mockClear();
-  mockAvatar.setState.mockClear();
-  const state = useStage.getState() as unknown as StageStore;
-  state.setState.mockClear();
-  state.setMic.mockClear();
+  (state.setState as Mock).mockClear();
+  (state.setMic as Mock).mockClear();
 });
 
 afterEach(() => {
@@ -109,9 +111,8 @@ describe("StageRuntime PTT release", () => {
     capturedPttHandler!({ payload: { pressed: false } });
 
     expect(mockVoice.pttUp).toHaveBeenCalled();
-    expect(mockVoice.syncMic).toHaveBeenCalled();
+    expect(state.setMic).toHaveBeenCalled();
     expect(mockAvatar.setState).toHaveBeenCalledWith("idle");
-    const state = useStage.getState() as unknown as StageStore;
     expect(state.setState).toHaveBeenCalledWith("idle");
     runtime.destroy();
   });
@@ -128,7 +129,6 @@ describe("StageRuntime PTT release", () => {
     capturedPttHandler!({ payload: { pressed: false } });
 
     expect(mockAvatar.setState).toHaveBeenCalledWith("thinking");
-    const state = useStage.getState() as unknown as StageStore;
     expect(state.setState).toHaveBeenCalledWith("thinking");
     runtime.destroy();
   });
@@ -145,7 +145,6 @@ describe("StageRuntime PTT release", () => {
     await mockVoice.pttDown.mock.results[0].value;
 
     expect(mockVoice.pttDown).toHaveBeenCalled();
-    const state = useStage.getState() as unknown as StageStore;
     expect(state.setMic).toHaveBeenCalled();
     runtime.destroy();
   });
