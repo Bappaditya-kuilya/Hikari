@@ -282,6 +282,7 @@ class Hub:
         """Always-listening: the core decides where turns start and end (VAD + Smart Turn)."""
         if client.detector is None:
             client.detector = (await self.detector_factory())()
+        client.detector.language = self.character.default_language
         client.last_open_mic_at = time.monotonic()
         if rate != STT_RATE:
             samples = resample(samples, rate, STT_RATE)

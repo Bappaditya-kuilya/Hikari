@@ -60,19 +60,28 @@ class TestDetector:
         assert len(calls) == 1
 
     def test_incomplete_waits_then_forces_end(self):
-        d = TurnDetector(vad=EnergyVAD(), is_complete=lambda a: 0.0)
+        d = TurnDetector(vad=EnergyVAD(), is_complete=lambda a: 0.1)
         ev = run(d, np.concatenate([tone(1.0), silence(2.0)]))
         assert ev[-1].kind == "turn_end" and ev[-1].reason == "silence" and ev[-1].silence_ms >= 1500
 
-    def test_weak_smart_turn_score_ends_sooner(self):
-        # Hinglish-like weak score (0.05–0.5, e.g. 0.11): a clear pause ends the turn
-        # far sooner than the full 1500 ms force_ms, at weak_force_ms (~500 ms).
-        d = TurnDetector(vad=EnergyVAD(), is_complete=lambda a: 0.11)
+    def test_weak_smart_turn_score_ends_sooner_for_hinglish(self):
+        # Hinglish-like weak score (e.g. 0.11): only with Hinglish language hint,
+        # end sooner than full force_ms. Score alone overlaps unfinished speech.
+        d = TurnDetector(vad=EnergyVAD(), is_complete=lambda a: 0.11, language="hinglish")
         ev = run(d, np.concatenate([tone(1.0), silence(2.0)]))
         end = ev[-1]
         assert end.kind == "turn_end"
         assert end.reason == "silence"
         assert 480 <= end.silence_ms < 540
+
+    def test_weak_score_without_hinglish_language_waits_full_force(self):
+        # Same weak score, but no Hinglish language hint: unfinished speech must wait.
+        d = TurnDetector(vad=EnergyVAD(), is_complete=lambda a: 0.11, language="en")
+        ev = run(d, np.concatenate([tone(1.0), silence(2.0)]))
+        end = ev[-1]
+        assert end.kind == "turn_end"
+        assert end.reason == "silence"
+        assert end.silence_ms >= 1500
 
     def test_strong_smart_turn_still_ends_promptly(self):
         # English/Hindi (> 0.5) is unaffected: ends at the check_ms pause.

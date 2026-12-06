@@ -75,9 +75,11 @@ Newest first. "A" = Person A (Body & Desktop), "B" = Person B (Brain & Voice).
   - The complete Hinglish clip scores 0.11, so it waits for the 1.5 s forced end. These are synthetic voices; real
     speech decides.
   - **Hinglish turn-taking fix (#74):** Hinglish clips score weak on Smart Turn (~0.1–0.5 instead of the ~0.9 for
-    complete English/Hindi), so a whole utterance used to sit until the 1.5 s forced end. Weak Smart Turn signal
-    (0.05–0.5) now triggers an earlier forced end at ~500 ms instead of 1.5 s. Strong signal (>0.5) still ends on
-    Smart Turn as before; below 0.05 stays undecided (no forced end yet). Regression tests in `core/tests/test_turns.py`.
+    complete English/Hindi), so a whole utterance used to sit until the 1.5 s forced end. But unfinished speech in any
+    language also lands in 0.01–0.41, so score alone is not enough. Weak Smart Turn signal (0.05–0.5) now triggers an
+    earlier forced end at ~500 ms only when the session language is `hinglish` (language hint + weak score); English/Hindi
+    keep the full 1.5 s force wait. Strong signal (>0.5) still ends on Smart Turn as before. Regression tests in
+    `core/tests/test_turns.py`. Real Hinglish/English/Hindi measurement table still needed per #74.
 - **Found: Ollama's prompt cache misses often with `qwen3.5:4b`.** A production-sized prompt (persona plus 12
   exchanges, ~1,450 tokens) takes 75–210 ms to process on a cache hit, and **2.5–5.6 s on a miss**.
   - Misses happened in about half the turns, even for an identical prompt. With an 880-token prompt (no history),

@@ -140,6 +140,8 @@ class TurnDetector:
     force_ms: float = 1500  # silence that ends the turn regardless
     weak_complete_threshold: float = 0.05  # Smart Turn score above pure silence; Hinglish (~0.11) lands here
     weak_force_ms: float = 500  # shorter forced end after a weak signal
+    weak_complete_languages: frozenset[str] = frozenset({"hinglish"})  # score alone overlaps unfinished speech
+    language: str | None = None  # session language hint (e.g. "hinglish"); gates weak early-end
     silence_only_ms: float = 700  # endpoint without Smart Turn
     pre_roll_ms: float = 300
     min_speech_ms: float = 250  # shorter blips (a cough, a click) are dropped
@@ -237,7 +239,9 @@ class TurnDetector:
             log.debug("smart-turn %.2f after %.0f ms of silence", p, self._silence_ms)
             if p > 0.5:
                 return self._end("complete")
-            if self.weak_complete_threshold <= p <= 0.5:
+            # Weak score overlaps unfinished speech in any language (0.01-0.41). Only
+            # use it as an early-end hint for sessions explicitly marked Hinglish.
+            if self.weak_complete_threshold <= p <= 0.5 and self.language in self.weak_complete_languages:
                 self._weak_complete = True
         return None
 
