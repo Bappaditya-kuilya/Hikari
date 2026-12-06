@@ -13,7 +13,7 @@ const mockListen = vi.fn();
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (...args: unknown[]) => {
     mockListen(...args);
-    return { unsubscribe: vi.fn() };
+    return Promise.resolve(vi.fn());
   },
   emit: vi.fn(),
   emitTo: vi.fn(),
