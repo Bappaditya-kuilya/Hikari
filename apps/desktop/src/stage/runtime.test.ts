@@ -1,5 +1,28 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { Mock } from "vitest";
+
+vi.hoisted(() => {
+  const w = globalThis as unknown as Record<string, unknown>;
+  w.window = {
+    __TAURI_INTERNALS__: {},
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+  };
+  w.requestAnimationFrame = () => 0;
+  w.cancelAnimationFrame = () => {};
+  w.AudioContext = class {
+    createGain() {
+      const gain = { value: 1 };
+      return { connect: (target: unknown) => target, gain };
+    }
+    createAnalyser() {
+      return { fftSize: 0, smoothingTimeConstant: 0, connect: () => {} };
+    }
+  };
+});
+
 import { StageRuntime } from "./runtime";
 import type { CoreClient } from "../core/client";
 import type { VoiceInput } from "../audio/voiceInput";
@@ -73,7 +96,7 @@ beforeEach(() => {
   capturedPttHandler = null;
   mockListen.mockImplementation((event: string, cb: unknown) => {
     if (event === "hotkey://ptt") capturedPttHandler = cb as (e: { payload: { pressed: boolean } }) => void;
-    return { unsubscribe: vi.fn() };
+    return Promise.resolve(vi.fn());
   });
   state = {
     state: "idle",
