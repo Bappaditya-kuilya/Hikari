@@ -278,11 +278,21 @@ class Hub:
         while total > MAX_UTTERANCE_S * client.audio_rate and len(client.audio) > 1:
             total -= len(client.audio.pop(0))
 
+    def _probe_turn_language(self, audio: np.ndarray) -> str | None:
+        """Best-effort language signal from partial audio (used only for weak Smart Turn scores)."""
+        try:
+            tr = self.engines.stt.transcribe(audio, STT_RATE)
+        except Exception:
+            log.debug("turn language probe failed", exc_info=True)
+            return None
+        return tr.language
+
     async def on_open_mic(self, client: Client, samples: np.ndarray, rate: int) -> None:
         """Always-listening: the core decides where turns start and end (VAD + Smart Turn)."""
         if client.detector is None:
             client.detector = (await self.detector_factory())()
         client.detector.language = self.character.default_language
+        client.detector.probe_language = self._probe_turn_language
         client.last_open_mic_at = time.monotonic()
         if rate != STT_RATE:
             samples = resample(samples, rate, STT_RATE)
