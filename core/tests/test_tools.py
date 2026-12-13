@@ -138,6 +138,53 @@ def test_hub_open_app_waits_for_the_users_yes(monkeypatch, assert_valid):
     assert_valid(frames)
 
 
+def test_hub_queued_confirm_gets_its_full_window_after_the_first_answer(monkeypatch, assert_valid):
+    """Issue #128: the app's 60 s clock starts when a request reaches the front of its queue
+    (activity/queue.ts), so the core's wait for a queued request must restart when the previous
+    answer lands — running it from spawn denied the second dialog mid-countdown."""
+    import hikari_core.server as server
+
+    monkeypatch.setattr(server.Hub, "CONFIRM_WAIT_S", 2.0)  # scaled stand-in for 75 s
+    opened: list[str] = []
+    app, llm = hub_app(monkeypatch, opened)
+    frames: list[dict] = []
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json(env("hello", {"role": "ui", "protocolVersion": PROTOCOL_VERSION}))
+        ws.receive_json()
+        ws.send_json(env("text.in", {"text": "open Safari and open Spotify"}))
+        req1 = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        req2 = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        until(ws, lambda f: f["type"] == "tts.end", frames)
+        time.sleep(1.4)  # answer the first dialog late in its window
+        ws.send_json(env("tool.confirm", {"callId": req1["callId"], "approved": True, "via": "click"}))
+        res1 = until(ws, lambda f: f["type"] == "tool.result", frames)["payload"]
+        assert res1 == {"callId": req1["callId"], "ok": True, "result": {"opened": "Safari"}}
+        time.sleep(1.2)  # past spawn + CONFIRM_WAIT_S, where the second request used to be denied untouched
+        ws.send_json(env("tool.confirm", {"callId": req2["callId"], "approved": True, "via": "click"}))
+        res2 = until(ws, lambda f: f["type"] == "tool.result", frames)["payload"]
+        assert res2 == {"callId": req2["callId"], "ok": True, "result": {"opened": "Spotify"}}
+        assert opened == ["Safari", "Spotify"]
+    assert_valid(frames)
+
+
+def test_hub_unanswered_confirm_is_still_denied_after_the_wait(monkeypatch, assert_valid):
+    """The lost-answer cover must survive the queue fix: no answer at all still ends in a denial."""
+    import hikari_core.server as server
+
+    monkeypatch.setattr(server.Hub, "CONFIRM_WAIT_S", 0.5)
+    opened: list[str] = []
+    app, llm = hub_app(monkeypatch, opened)
+    frames: list[dict] = []
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json(env("hello", {"role": "ui", "protocolVersion": PROTOCOL_VERSION}))
+        ws.receive_json()
+        ws.send_json(env("text.in", {"text": "open Safari"}))
+        req = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        res = until(ws, lambda f: f["type"] == "tool.result", frames)["payload"]
+        assert res == {"callId": req["callId"], "ok": False, "error": "not allowed"} and opened == []
+    assert_valid(frames)
+
+
 def test_hub_timer_rings_with_a_turn_of_her_own(monkeypatch, assert_valid):
     app, llm = hub_app(monkeypatch, [])
     frames: list[dict] = []
