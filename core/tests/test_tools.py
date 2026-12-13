@@ -167,6 +167,64 @@ def test_hub_queued_confirm_gets_its_full_window_after_the_first_answer(monkeypa
     assert_valid(frames)
 
 
+def test_hub_answer_after_the_deadline_does_not_approve(monkeypatch, assert_valid):
+    """Expiry is terminal: an answer landing after a request's deadline must not settle it,
+    even if the waiter has not resumed yet to remove the entry."""
+    import hikari_core.server as server
+
+    monkeypatch.setattr(server.Hub, "CONFIRM_WAIT_S", 1.0)
+    opened: list[str] = []
+    app, llm = hub_app(monkeypatch, opened)
+    frames: list[dict] = []
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json(env("hello", {"role": "ui", "protocolVersion": PROTOCOL_VERSION}))
+        ws.receive_json()
+        ws.send_json(env("text.in", {"text": "open Safari"}))
+        req = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        hub = app.state.hub
+        deadline_hit = time.time() + 2
+        while req["callId"] not in hub._confirms and time.time() < deadline_hit:
+            time.sleep(0.01)
+        hub._confirms[req["callId"]].deadline = time.monotonic() - 1  # deadline already passed
+        ws.send_json(env("tool.confirm", {"callId": req["callId"], "approved": True, "via": "click"}))
+        res = until(ws, lambda f: f["type"] == "tool.result", frames)["payload"]
+        assert res == {"callId": req["callId"], "ok": False, "error": "not allowed"} and opened == []
+    assert_valid(frames)
+
+
+def test_hub_answer_does_not_renew_calls_spawned_before_it(monkeypatch, assert_valid):
+    """Renewal belongs to queue successors only: answering a later dialog (the earlier one's
+    answer was lost, or the app dropped its queue on disconnect) must not extend the earlier
+    call, which then expires on its own original wait."""
+    import hikari_core.server as server
+
+    monkeypatch.setattr(server.Hub, "CONFIRM_WAIT_S", 1.5)
+    opened: list[str] = []
+    app, llm = hub_app(monkeypatch, opened)
+    frames: list[dict] = []
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json(env("hello", {"role": "ui", "protocolVersion": PROTOCOL_VERSION}))
+        ws.receive_json()
+        ws.send_json(env("text.in", {"text": "open Safari and open Spotify"}))
+        req1 = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        req2 = until(ws, lambda f: f["type"] == "tool.request", frames)["payload"]
+        until(ws, lambda f: f["type"] == "tts.end", frames)
+        time.sleep(0.9)  # answer the second dialog late, so a renewal would move req1's deadline well past its own
+        ws.send_json(env("tool.confirm", {"callId": req2["callId"], "approved": True, "via": "click"}))
+        res2 = until(ws, lambda f: f["type"] == "tool.result" and f["payload"]["callId"] == req2["callId"], frames)[
+            "payload"
+        ]
+        assert res2["ok"] and opened == ["Spotify"]
+        time.sleep(0.75)  # past req1's own wait (spawn + 1.5 s), well inside where a renewal would put it (~2.4 s)
+        ws.send_json(env("tool.confirm", {"callId": req1["callId"], "approved": True, "via": "click"}))
+        res1 = until(ws, lambda f: f["type"] == "tool.result" and f["payload"]["callId"] == req1["callId"], frames)[
+            "payload"
+        ]
+        assert res1 == {"callId": req1["callId"], "ok": False, "error": "not allowed"}
+        assert opened == ["Spotify"]  # the abandoned first call never ran
+    assert_valid(frames)
+
+
 def test_hub_unanswered_confirm_is_still_denied_after_the_wait(monkeypatch, assert_valid):
     """The lost-answer cover must survive the queue fix: no answer at all still ends in a denial."""
     import hikari_core.server as server
