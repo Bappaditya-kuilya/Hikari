@@ -48,13 +48,15 @@ class KokoroTTS:
         self.synthesize("Hi.", "en")
         self.synthesize("नमस्ते।", "hi")
 
+    def voice_for(self, text: str, voice: str | None) -> str:
+        """The voice that really speaks `text`. A requested voice only counts when this engine has it loaded (pack
+        voiceIds are Hima names, which no stock Kokoro voice matches); otherwise the per-language default (#132)."""
+        return voice if voice in self.voices.values() else self.voices["h" if has_devanagari(text) else "a"]
+
     def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
         # Devanagari goes through the Hindi (espeak-ng) path; English and romanised Hinglish through misaki.
         lang = "h" if has_devanagari(text) else "a"
-        # A requested voice only counts when this engine actually has it loaded (pack voiceIds are
-        # Hima names, which no stock Kokoro voice matches) — otherwise the per-language default,
-        # said out loud in the log instead of silently dropped (#132)
-        chosen = voice if voice in self.voices.values() else self.voices[lang]
+        chosen = self.voice_for(text, voice)
         if voice and chosen != voice:
             log.debug("kokoro has no voice %r loaded; using %r", voice, chosen)
         with self._lock:

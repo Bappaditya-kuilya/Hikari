@@ -107,3 +107,18 @@ def test_real_engines_are_wrapped_unless_turned_off():
     assert isinstance(engines.tts, CachedTTS) and engines.tts.name == "say"
     engines = build(from_env_and_args(["--engines", "say", "--stt", "whisper", "--no-tts-cache"]))
     assert not isinstance(engines.tts, CachedTTS)
+
+
+def test_an_unknown_pack_voice_still_hits_the_warm_clips():
+    """A pack voice the engine lacks speaks with the default voice, so it must reuse the default voice's clips."""
+
+    class Resolving(CountingTTS):
+        def voice_for(self, text, voice):
+            return voice if voice == "Sneha" else "default"
+
+    inner = Resolving()
+    tts = CachedTTS(inner)
+    tts.synthesize("Oh, nice!", "en")  # warmed with no voice
+    tts.synthesize("Oh, nice!", "en", voice="Nandini")  # no such voice: same speaker, same clip
+    tts.synthesize("Oh, nice!", "en", voice="Sneha")  # a real voice: a new clip
+    assert [v for _, _, v in inner.calls] == [None, "Sneha"] and tts.hits == 1

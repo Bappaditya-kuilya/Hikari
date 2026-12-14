@@ -61,7 +61,10 @@ class CachedTTS:
     def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
         if len(text) > self.max_chars:
             return self.inner.synthesize(text, language, voice)
-        key = (text, voice)
+        # Key by the voice that will really speak: a pack voice the engine lacks falls back to the language default,
+        # and must still hit the clips warmed at start-up with no voice requested.
+        voice_for = getattr(self.inner, "voice_for", None)
+        key = (text, voice_for(text, voice) if voice_for else voice)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None:

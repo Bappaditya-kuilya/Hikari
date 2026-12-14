@@ -24,11 +24,15 @@ class SayTTS:
         self.voice_en = voice_en
         self.voice_hi = voice_hi
 
+    def voice_for(self, text: str, voice: str | None) -> str:
+        """The voice that really speaks `text`: a requested voice counts only when it is one of the two configured
+        `say` voices (pack voiceIds are Hima names); otherwise the per-language default (#132)."""
+        if voice in (self.voice_en, self.voice_hi):
+            return voice
+        return self.voice_hi if has_devanagari(text) else self.voice_en
+
     def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
-        # A requested voice counts only when it is one of the two configured `say` voices (pack
-        # voiceIds are Hima names); otherwise the per-language default, logged rather than silent (#132)
-        default = self.voice_hi if has_devanagari(text) else self.voice_en
-        chosen = voice if voice in (self.voice_en, self.voice_hi) else default
+        chosen = self.voice_for(text, voice)
         if voice and chosen != voice:
             log.debug("say has no voice %r here; using %r", voice, chosen)
         with tempfile.TemporaryDirectory(prefix="hikari-say-") as tmp:
