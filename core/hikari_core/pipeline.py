@@ -110,6 +110,7 @@ class Turn:
         recall: Callable[[str], list[str]] | None = None,
         mood: tuple[MoodEngine, str] | None = None,
         actions: Callable[[str], Awaitable[list[str]]] | None = None,
+        voice: str | None = None,
     ) -> None:
         self.engines = engines
         self.emit = emit  # emit(type, payload) for this turn
@@ -123,6 +124,8 @@ class Turn:
         self.mood = mood
         # actions(user_text) → notes about the tool calls it asked for (tools.py; the hub sends tool.request)
         self.actions = actions
+        # the selected character's pack voice (server.py Character.voice_id); None = engine default per language
+        self.voice = voice
         self.result = TurnResult()
         self.t0 = time.monotonic()
 
@@ -270,7 +273,9 @@ class Turn:
                     felt = True
                     placed = [(Cue("emotion", guess[0], guess[1]), 0.0), *placed]
                 # She is captioned with what she wrote and spoken with what TTS reads correctly ("₹500" → "500 rupees").
-                speech = await asyncio.to_thread(self.engines.tts.synthesize, normalize_for_tts(text), user_lang)
+                speech = await asyncio.to_thread(
+                    self.engines.tts.synthesize, normalize_for_tts(text), user_lang, self.voice
+                )
                 if len(speech.samples) == 0:
                     continue
                 speech.samples, speech.phonemes = trim_silence(speech.samples, speech.rate, speech.phonemes)

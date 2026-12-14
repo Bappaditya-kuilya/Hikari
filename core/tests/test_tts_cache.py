@@ -8,10 +8,10 @@ class CountingTTS:
     name = "fake"
 
     def __init__(self):
-        self.calls: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, str, str | None]] = []
 
-    def synthesize(self, text: str, language: str) -> Speech:
-        self.calls.append((text, language))
+    def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
+        self.calls.append((text, language, voice))
         spoken = "hi" if any("ऀ" <= c <= "ॿ" for c in text) else language  # like Kokoro
         return Speech(
             samples=np.full(240, len(self.calls), np.float32),
@@ -65,7 +65,17 @@ def test_lru_evicts_the_oldest():
         tts.synthesize(t, "en")
     tts.synthesize("a!", "en")
     tts.synthesize("b!", "en")
-    assert [t for t, _ in inner.calls] == ["a!", "b!", "c!", "b!"]
+    assert [t for t, _, _ in inner.calls] == ["a!", "b!", "c!", "b!"]
+
+
+def test_cache_keys_by_voice():
+    """Issue #132: the same sentence in two characters' voices is two different audio clips."""
+    inner = CountingTTS()
+    tts = CachedTTS(inner)
+    tts.synthesize("Oh, nice!", "en", voice="Sneha")
+    tts.synthesize("Oh, nice!", "en", voice="Meera")
+    tts.synthesize("Oh, nice!", "en", voice="Sneha")
+    assert [v for _, _, v in inner.calls] == ["Sneha", "Meera"] and tts.hits == 1
 
 
 def test_warmup_fills_common_reactions_and_survives_failures():
@@ -75,10 +85,10 @@ def test_warmup_fills_common_reactions_and_survives_failures():
         def warmup(self):
             self.warmed = True
 
-        def synthesize(self, text, language):
+        def synthesize(self, text, language, voice=None):
             if text == WARM_PHRASES[1]:
                 raise RuntimeError("can't say that")
-            return super().synthesize(text, language)
+            return super().synthesize(text, language, voice)
 
     inner = Picky()
     tts = CachedTTS(inner)

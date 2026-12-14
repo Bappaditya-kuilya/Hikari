@@ -52,28 +52,30 @@ class CachedTTS:
         self.name = inner.name
         self.max_chars = max_chars
         self.max_entries = max_entries
-        # text -> (speech, the language it was requested with)
-        self._cache: OrderedDict[str, tuple[Speech, str]] = OrderedDict()
+        # (text, voice) -> (speech, the language it was requested with); the voice belongs in the key
+        # because the same sentence spoken by two characters is two different clips (#132)
+        self._cache: OrderedDict[tuple[str, str | None], tuple[Speech, str]] = OrderedDict()
         self._lock = threading.Lock()
         self.hits = 0
 
-    def synthesize(self, text: str, language: str) -> Speech:
+    def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
         if len(text) > self.max_chars:
-            return self.inner.synthesize(text, language)
+            return self.inner.synthesize(text, language, voice)
+        key = (text, voice)
         with self._lock:
-            hit = self._cache.get(text)
+            hit = self._cache.get(key)
             if hit is not None:
-                self._cache.move_to_end(text)
+                self._cache.move_to_end(key)
                 self.hits += 1
         if hit is not None:
             speech, asked = hit
             # An engine either echoes the requested language back or names the one it really spoke (Kokoro says
             # "hi" for Devanagari): keep that behaviour for a different request language.
             return _copy(speech, language if speech.language == asked else speech.language)
-        speech = self.inner.synthesize(text, language)
+        speech = self.inner.synthesize(text, language, voice)
         if len(speech.samples):
             with self._lock:
-                self._cache[text] = (_copy(speech, speech.language), language)
+                self._cache[key] = (_copy(speech, speech.language), language)
                 while len(self._cache) > self.max_entries:
                     self._cache.popitem(last=False)
         return speech

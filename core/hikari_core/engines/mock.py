@@ -47,7 +47,7 @@ class MockTTS:
     name = "mock"
     MS_PER_CHAR = 55
 
-    def synthesize(self, text: str, language: str) -> Speech:
+    def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech:
         dur_ms = max(200, len(text) * self.MS_PER_CHAR)
         n = int(TTS_RATE * dur_ms / 1000)
         t = np.arange(n) / TTS_RATE

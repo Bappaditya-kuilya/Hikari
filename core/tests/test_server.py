@@ -36,9 +36,9 @@ class RecordingLLM(MockLLM):
 class SlowTTS(MockTTS):
     """Takes long enough per sentence that a barge-in lands mid-reply."""
 
-    def synthesize(self, text, language):
+    def synthesize(self, text, language, voice=None):
         time.sleep(0.15)
-        return super().synthesize(text, language)
+        return super().synthesize(text, language, voice)
 
 
 def make_client(llm=None, tts=None, stt=None) -> tuple[TestClient, RecordingLLM]:
@@ -73,6 +73,52 @@ def test_hello_handshake(assert_valid):
         assert h["type"] == "hello" and h["payload"]["role"] == "core"
         assert h["payload"]["protocolVersion"] == PROTOCOL_VERSION
         assert_valid([h])
+
+
+class VoiceRecordingTTS(MockTTS):
+    def __init__(self):
+        super().__init__()
+        self.voices: list[str | None] = []
+
+    def synthesize(self, text, language, voice=None):
+        self.voices.append(voice)
+        return super().synthesize(text, language)
+
+
+def test_character_select_voice_reaches_tts(assert_valid):
+    """Issue #132: the pack voice sent with character.select must reach synthesis instead of
+    being dropped, so switching characters can change the spoken voice."""
+    tts = VoiceRecordingTTS()
+    client, _ = make_client(tts=tts)
+    with client.websocket_connect("/ws") as ws:
+        hello(ws)
+        ws.send_json(
+            env(
+                "character.select",
+                {
+                    "id": "mao",
+                    "displayName": "Mao",
+                    "persona": "You are Mao.",
+                    "defaultLanguage": "hinglish",
+                    "voice": {"engine": "hima", "voiceId": "Nandini"},
+                },
+            )
+        )
+        ws.send_json(env("text.in", {"text": "hello"}))
+        frames = until_done(ws)
+        seen = list(tts.voices)
+        # a character whose pack has no voice keeps the engine default (no voice requested)
+        ws.send_json(
+            env(
+                "character.select",
+                {"id": "hikari", "displayName": "Hikari", "persona": "You are Hikari."},
+            )
+        )
+        ws.send_json(env("text.in", {"text": "hello again"}))
+        until_done(ws)
+    assert seen and all(v == "Nandini" for v in seen)
+    assert tts.voices[len(seen) :] and all(v is None for v in tts.voices[len(seen) :])
+    assert_valid(frames)
 
 
 def test_major_version_mismatch_is_rejected():

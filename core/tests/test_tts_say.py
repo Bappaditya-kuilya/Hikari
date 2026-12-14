@@ -79,6 +79,28 @@ def test_voice_choice_uses_hindi_only_for_devanagari(
     assert speech.language == language
 
 
+def test_explicit_voice_overrides_the_language_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #132: a requested voice the engine has wins over the per-language default."""
+    calls = _stub_say(monkeypatch)
+    tts = SayTTS(voice_en="Tara", voice_hi="Lekha")
+
+    tts.synthesize("नमस्ते दोस्त", "hi", voice="Tara")
+
+    cmd, _ = calls[0]
+    assert cmd[cmd.index("-v") + 1] == "Tara"
+
+
+def test_unknown_voice_falls_back_to_the_language_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pack voiceId no stock engine has (e.g. a Hima name) falls back instead of failing."""
+    calls = _stub_say(monkeypatch)
+    tts = SayTTS(voice_en="Tara", voice_hi="Lekha")
+
+    tts.synthesize("नमस्ते दोस्त", "hi", voice="Nandini")
+
+    cmd, _ = calls[0]
+    assert cmd[cmd.index("-v") + 1] == "Lekha"
+
+
 def test_say_cli_arguments_and_temp_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _stub_say(monkeypatch)
     tts = SayTTS(voice_en="Tara", voice_hi="Lekha")

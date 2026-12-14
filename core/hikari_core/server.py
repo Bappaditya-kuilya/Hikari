@@ -91,6 +91,7 @@ class Character:
     display_name: str = "Hikari"
     persona: str = ""
     default_language: str | None = None
+    voice_id: str | None = None  # pack voice (character.json "voice".voiceId); None = engine default
 
 
 @dataclass
@@ -247,7 +248,11 @@ class Hub:
                 # A reply still being generated belongs to the old persona: don't let it play on the new avatar.
                 await self.cancel_turn(None, None, why="character switch", stop_audio=True)
                 self.character = Character(
-                    p.id, p.displayName, p.persona, p.defaultLanguage.root if p.defaultLanguage else None
+                    p.id,
+                    p.displayName,
+                    p.persona,
+                    p.defaultLanguage.root if p.defaultLanguage else None,
+                    p.voice.voiceId if p.voice else None,
                 )
                 log.info("character: %s (%s), persona %d chars", p.displayName, p.id, len(p.persona))
                 self.prime_llm()
@@ -581,6 +586,7 @@ class Hub:
                     recall=self._recall(char.id),
                     mood=(self.mood, char.id),
                     actions=None if own else (lambda text, rq=requester, tid=turn_id: self.tool_calls(text, rq, tid)),
+                    voice=char.voice_id,
                 )
                 turn.t0 -= eos_ago_s
                 coro = turn.run_text(text) if text is not None else turn.run_audio(samples, rate, reason)

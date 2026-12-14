@@ -49,7 +49,7 @@ class LLM(Protocol):
 class TTS(Protocol):
     name: str
 
-    def synthesize(self, text: str, language: str) -> Speech: ...
+    def synthesize(self, text: str, language: str, voice: str | None = None) -> Speech: ...
 
 
 @dataclass

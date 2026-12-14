@@ -84,9 +84,9 @@ def test_the_pipeline_speaks_the_normalised_text_but_captions_what_she_wrote():
     class Recording(MockTTS):
         said: list[str] = []
 
-        def synthesize(self, text, language):
+        def synthesize(self, text, language, voice=None):
             self.said.append(text)
-            return super().synthesize(text, language)
+            return super().synthesize(text, language, voice)
 
     tts = Recording()
     frames: list[tuple[str, dict]] = []
